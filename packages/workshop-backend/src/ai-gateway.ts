@@ -19,6 +19,12 @@ const QUICK_MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
  * pi's Vertex adapter throws the same way, so a google-vertex provider would belong here too; it
  * is absent only because this deployment has no such provider.
  * https://github.com/earendil-works/pi/blob/v0.84.2/packages/ai/src/api/google-vertex.ts#L98
+ *
+ * Neuralwatt is deliberately NOT here: it rides the binding like the natively-supported providers,
+ * even though it reaches the Gateway as a custom provider over /compat rather than over a
+ * per-provider native path. Nothing about the binding channel is provider-specific -- it carries
+ * whatever gateway path the model's baseUrl names -- so the custom-provider route needs no token
+ * of its own.
  */
 const HTTPS_ONLY_PROVIDERS = new Set(["google"]);
 
@@ -88,17 +94,6 @@ export class AiGatewayConfig {
           `${names} inference cannot ride the Workers AI binding transport, so enabling the ` +
           `${names} provider${httpsOnly.length > 1 ? "s" : ""} requires ` +
           "CF_AI_GATEWAY_API_TOKEN.");
-    }
-
-    // Neuralwatt rides this provider list so its models are advertised alongside the gateway's,
-    // but it is reached directly rather than through the Gateway (see ai-models.ts getModel), so
-    // the Gateway's server-managed keys never apply to it. Fail at construction rather than
-    // letting every neuralwatt request die individually at stream time.
-    if (this.providers.has("neuralwatt") && !env.NEURALWATT_API_TOKEN) {
-      throw new Error(
-          "NEURALWATT_API_TOKEN is required when \"neuralwatt\" is listed in " +
-          "CF_AI_GATEWAY_PROVIDERS. Neuralwatt has no AI Gateway provider, so it is called " +
-          "directly and cannot use the Gateway's stored keys.");
     }
   }
 

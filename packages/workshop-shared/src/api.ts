@@ -1136,8 +1136,10 @@ export type CloudflareAccountOption = {
  * Supported AI providers.
  *
  * "neuralwatt" is an OpenAI-compatible provider (https://api.neuralwatt.com/v1) that bills by
- * energy rather than tokens. Cloudflare AI Gateway has no neuralwatt provider, so unlike the
- * others it is never gateway-routed -- see the short-circuit in ai-models.ts getModel().
+ * energy rather than tokens. AI Gateway has no built-in neuralwatt provider, so it is reached
+ * through a *custom provider* registered on the platform gateway instead -- which, unlike the
+ * built-in ones, only that gateway has, so it is never billed to a connected user's own account.
+ * See gatewayNativeModel() and getModel() in ai-models.ts.
  */
 export type AiModelProvider =
     "neuralwatt" | "openai" | "anthropic" | "google" | "cloudflare" | "ollama";
