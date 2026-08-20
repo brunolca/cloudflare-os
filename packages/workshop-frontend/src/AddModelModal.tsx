@@ -18,6 +18,7 @@ type SelectionType =
 
 const PROVIDER_LABELS: Record<AiModelProvider, string> = {
   neuralwatt: 'Neuralwatt',
+  cerebras: 'Cerebras',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   google: 'Google',
@@ -28,6 +29,7 @@ const PROVIDER_LABELS: Record<AiModelProvider, string> = {
 // Placeholder hinting at the shape of each provider's API token.
 const API_TOKEN_PLACEHOLDERS: Record<AiModelProvider, string> = {
   neuralwatt: 'Neuralwatt API key',
+  cerebras: 'csk-...',
   anthropic: 'sk-ant-...',
   openai: 'sk-...',
   google: 'AIza...',

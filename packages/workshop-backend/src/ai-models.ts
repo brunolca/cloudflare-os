@@ -9,6 +9,7 @@ import { stream as googleGenerativeAiStream } from "@earendil-works/pi-ai/api/go
 import { stream as openaiCompletionsStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { stream as openaiResponsesStream } from "@earendil-works/pi-ai/api/openai-responses";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
+import { CEREBRAS_MODELS } from "@earendil-works/pi-ai/providers/cerebras.models";
 import { CLOUDFLARE_WORKERS_AI_MODELS } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai.models";
 import { GOOGLE_MODELS } from "@earendil-works/pi-ai/providers/google.models";
 import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
@@ -133,6 +134,7 @@ function catalogModel(provider: AiModelConfig["provider"], modelId: string): Mod
     case "openai": return (OPENAI_MODELS as Record<string, Model<Api>>)[modelId];
     case "google": return (GOOGLE_MODELS as Record<string, Model<Api>>)[modelId];
     case "cloudflare": return (CLOUDFLARE_WORKERS_AI_MODELS as Record<string, Model<Api>>)[modelId];
+    case "cerebras": return (CEREBRAS_MODELS as Record<string, Model<Api>>)[modelId];
     // Neither has an entry in pi's builtin catalog; both are synthesized with zero cost. For
     // neuralwatt that also happens to be accurate -- it bills by energy, not tokens.
     case "neuralwatt": return undefined;
@@ -182,6 +184,20 @@ function neuralwattCompat(): OpenAICompletionsCompat {
     supportsStore: false,
     supportsDeveloperRole: false,
     supportsLongCacheRetention: false,
+  };
+}
+
+// Compat flags for Cerebras' OpenAI-compatible endpoint. pi's catalog already declares
+// supportsStore/supportsDeveloperRole per model; these defaults cover model ids the catalog does
+// not know (a user-added one, or a model Cerebras ships before pi regenerates). Cerebras rejects
+// `store` and the `developer` role on every model in the catalog, so assuming the same for a new
+// one is the safe direction -- and pi cannot infer it here anyway, since it detects conventions
+// from the base URL, which is the gateway's rather than api.cerebras.ai.
+function cerebrasCompat(catalog: Model<Api> | undefined): OpenAICompletionsCompat {
+  return {
+    supportsStore: false,
+    supportsDeveloperRole: false,
+    ...(catalog?.compat as OpenAICompletionsCompat | undefined),
   };
 }
 
@@ -272,6 +288,24 @@ function gatewayNativeModel(config: AiModelConfig, gatewayUrl: string): Model<Ap
         cost: catalog?.cost ?? ZERO_COST,
         ...window,
         compat: workersAiCompat(catalog),
+      };
+    case "cerebras":
+      // A built-in gateway provider, so it gets its own native path -- and unlike workers-ai that
+      // path carries no /v1 segment: the gateway exposes chat/completions directly under
+      // /cerebras. Cost, thinking levels and compat come from pi's catalog, so Cerebras usage is
+      // priced properly in the chat cost indicator (unlike energy-billed neuralwatt).
+      return {
+        id: config.model,
+        name: catalog?.name ?? config.model,
+        api: "openai-completions",
+        provider: "cerebras",
+        baseUrl: `${gatewayUrl}/cerebras`,
+        reasoning: catalog?.reasoning ?? true,
+        input: catalog?.input ?? ["text"],
+        cost: catalog?.cost ?? ZERO_COST,
+        ...window,
+        thinkingLevelMap: catalog?.thinkingLevelMap,
+        compat: cerebrasCompat(catalog),
       };
     case "neuralwatt":
       // Neuralwatt is not in AI Gateway's provider catalog, so it is registered as an AI Gateway
@@ -703,6 +737,24 @@ function getModelDirect(config: AiModelConfig, sessionAffinity?: string): ModelH
         ...(config.apiToken === ""
             ? { apiKey: "unused", headers: { Authorization: null } }
             : { apiKey: config.apiToken }),
+        sessionAffinity,
+      });
+    case "cerebras":
+      return makeHandle({
+        model: {
+          id: config.model,
+          name: catalog?.name ?? config.model,
+          api: "openai-completions",
+          provider: "cerebras",
+          baseUrl: config.apiUrl ?? "https://api.cerebras.ai/v1",
+          reasoning: catalog?.reasoning ?? true,
+          input: catalog?.input ?? ["text"],
+          cost: catalog?.cost ?? ZERO_COST,
+          ...window,
+          thinkingLevelMap: catalog?.thinkingLevelMap,
+          compat: cerebrasCompat(catalog),
+        },
+        apiKey: config.apiToken,
         sessionAffinity,
       });
     case "neuralwatt":
