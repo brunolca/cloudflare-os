@@ -19,8 +19,8 @@ export const CAPNWEB_MODULE_URL =
 /**
  * The frame document's `<head>` tags: the viewport and the CSP. The CSP allows no network access
  * but WebRTC, which no CSP directive blocks (see plans/live-views.md), and no nested frames;
- * scripts, styles, images, media and fonts may only be inline or data: URLs, and scripts may compile
+ * scripts, styles, images and media may only be inline or data: URLs, and scripts may compile
  * WebAssembly.
  */
 export const SANDBOX_HEAD = `<meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'none'; script-src data: 'unsafe-inline' 'wasm-unsafe-eval'; style-src data: 'unsafe-inline'; img-src data:; media-src data:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none';">`
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'none'; script-src data: 'unsafe-inline' 'wasm-unsafe-eval'; style-src data: 'unsafe-inline'; img-src data:; media-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none';">`

@@ -645,8 +645,6 @@ describe('GadgetUI styling and theming', () => {
     // Baked into the markup rather than applied after load, so the first paint is already correct.
     expect(srcDoc).toContain('data-gadget-theme="light"')
     expect(srcDoc).toContain('name="viewport"')
-    // A Gadget may embed a webfont; the platform stylesheet never does.
-    expect(srcDoc).toContain('font-src data:')
   })
 
   it('gives the Gadget a theme it can read and react to in JavaScript', async () => {
