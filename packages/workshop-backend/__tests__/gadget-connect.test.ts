@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { GadgetUser } from "@gadgets/workshop-shared/api";
 import { connectGadgetAs } from "../src/overseer.js";
 
-vi.mock("capnweb-validate", () => ({ validateRpc: () => () => undefined }));
-
 const USER: GadgetUser = {
   id: "alice@example.com",
   name: "Alice",

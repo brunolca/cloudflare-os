@@ -96,19 +96,19 @@ function OutputMenu({
         />
         <DropdownMenu.Content className={MENU_CONTENT}>
           <DropdownMenu.Item onClick={onOpen} className={MENU_ITEM}>
-            <ArrowSquareOut size={13} className="mr-2" /> Open
+            <ArrowSquareOut size={13} /> Open
           </DropdownMenu.Item>
           <DropdownMenu.Item onClick={onOpenWorkspace} className={MENU_ITEM}>
-            <Cube size={13} className="mr-2" /> Open workspace
+            <Cube size={13} /> Open workspace
           </DropdownMenu.Item>
           {onRename && (
             <DropdownMenu.Item onClick={onRename} className={MENU_ITEM}>
-              <PencilSimple size={13} className="mr-2" /> Rename
+              <PencilSimple size={13} /> Rename
             </DropdownMenu.Item>
           )}
           {onRemove && (
             <DropdownMenu.Item onClick={onRemove} className={`${MENU_ITEM} text-kumo-danger`}>
-              <Trash size={13} className="mr-2" /> Remove
+              <Trash size={13} /> Remove
             </DropdownMenu.Item>
           )}
         </DropdownMenu.Content>
@@ -300,15 +300,15 @@ function ScopeSelect({
               className={MENU_ITEM}
               onClick={() => onChange(option.value)}
             >
-              <Icon size={13} className="mr-2 flex-shrink-0 text-kumo-subtle" />
+              <Icon size={13} className="flex-shrink-0 text-kumo-subtle" />
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              <span className="ml-3 flex-shrink-0 tabular-nums text-kumo-inactive">
+              <span className="ml-1 flex-shrink-0 tabular-nums text-kumo-inactive">
                 {counts[option.value]}
               </span>
               <Check
                 size={12}
                 weight="bold"
-                className={`ml-2 flex-shrink-0 ${
+                className={`flex-shrink-0 ${
                   option.value === value ? 'text-kumo-subtle' : 'invisible'
                 }`}
               />
@@ -338,7 +338,7 @@ function RenameOutputDialog({
   return (
     <Dialog.Root open={output !== null} onOpenChange={(open) => { if (!open && !busy) onClose() }}>
       <Dialog
-        className="!z-[1000] !w-[min(420px,calc(100vw-32px))] overflow-hidden bg-kumo-base p-0 !top-[20%] !-translate-y-0"
+        className="responsive-dialog !z-[1000] p-0 sm:w-[420px]"
         size="sm"
       >
         <form onSubmit={(event) => { event.preventDefault(); onSave() }}>
@@ -485,7 +485,7 @@ function OutputsPage() {
     let overseer
     let gadget
     try {
-      overseer = await authenticatedApi.openGadget(current.workspaceId)
+      overseer = await authenticatedApi.openWorkspace(current.workspaceId)
       gadget = overseer.getGadget(current.workpieceId)
       const title = renameValue.trim()
       await gadget.setTitle(title)
@@ -509,7 +509,7 @@ function OutputsPage() {
     let overseer
     let gadget
     try {
-      overseer = await authenticatedApi.openGadget(current.workspaceId)
+      overseer = await authenticatedApi.openWorkspace(current.workspaceId)
       gadget = overseer.getGadget(current.workpieceId)
       await gadget.remove()
       setOutputs((list) => list.filter((output) => outputKey(output) !== outputKey(current)))
@@ -573,8 +573,8 @@ function OutputsPage() {
       || (showOwnerFilters && ownerFilter !== 'all')
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-5xl flex-col px-6 sm:px-10">
-      <header className="flex items-end justify-between gap-4 px-3 pb-4 pt-10">
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col px-3 sm:px-10">
+      <header className="flex items-end justify-between gap-4 px-3 pb-4 pt-6 sm:pt-10">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-kumo-default">Outputs</h1>
           <p className="mt-1 text-[13px] leading-[18px] tracking-[-0.25px] text-kumo-subtle">
@@ -605,7 +605,7 @@ function OutputsPage() {
             </>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 sm:shrink-0">
           {showOwnerFilters && (
             <ScopeSelect
               value={ownerFilter}
@@ -617,14 +617,14 @@ function OutputsPage() {
               onChange={setOwnerFilter}
             />
           )}
-          <div className="relative sm:w-56">
+          <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
             <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-kumo-inactive" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search outputs…"
-              className="h-9 w-full rounded-lg border border-kumo-line bg-kumo-base pl-9 pr-4 text-[13px] tracking-[-0.25px] text-kumo-default placeholder:text-kumo-inactive transition-[border-color,box-shadow] duration-150 ease-out focus:border-kumo-ring focus:outline-none focus:ring-[3px] focus:ring-kumo-ring/15"
+              className="h-10 w-full rounded-lg border border-kumo-line bg-kumo-base pl-9 pr-4 text-[16px] text-kumo-default placeholder:text-kumo-inactive transition-[border-color,box-shadow] duration-150 ease-out focus:border-kumo-ring focus:outline-none focus:ring-[3px] focus:ring-kumo-ring/15 sm:h-9 sm:text-[13px]"
             />
           </div>
         </div>
@@ -632,7 +632,7 @@ function OutputsPage() {
 
       <div className="chat-panel min-h-0 flex-1 overflow-y-auto pb-8 pt-1">
         {loading ? (
-          <div className="grid grid-cols-2 gap-4 px-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 px-3 min-[400px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="aspect-[4/3] animate-pulse rounded-xl bg-kumo-elevated" />
             ))}
@@ -663,7 +663,7 @@ function OutputsPage() {
             {!isFiltered && <NewFormatRow label="Start with" />}
           </div>
         ) : view === 'grid' ? (
-          <div className="grid grid-cols-2 gap-4 px-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 px-3 min-[400px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
             {filtered.map((output) => (
               <OutputCard key={outputKey(output)} output={output}
                           onOpen={() => openOutput(output)}

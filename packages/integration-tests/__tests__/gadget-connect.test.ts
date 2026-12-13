@@ -16,14 +16,14 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RpcStub } from "capnweb";
-import * as Y from "yjs";
 import type {
-  AuthenticatedApi, GadgetClient, GadgetUser, Overseer, PublicApi,
+  AuthenticatedApi, GadgetClient, GadgetUser, Overseer, PublicApi, WorkpieceId,
 } from "@gadgets/workshop-shared/api";
+import { diffFiles, type CodeContent } from "@gadgets/workshop-shared/code-change";
+import { startTestGatekeeperHarness, type Harness } from "../src/harness.js";
 import {
-  startHarness, TEST_GATEKEEPER_BINDING, TEST_GATEKEEPER_DIR, type Harness,
-} from "../src/harness.js";
-import { connect, nextUsernames, signUp } from "../src/rpc-client.js";
+  connect, nextUsernames, signUp, stubFor, waitFor, WorkpieceRecorder,
+} from "../src/rpc-client.js";
 import { NetworkInterceptor } from "../src/network-interceptor.js";
 
 let harness: Harness;
@@ -32,12 +32,8 @@ let interceptor: NetworkInterceptor;
 beforeAll(async () => {
   interceptor = new NetworkInterceptor();
   interceptor.install();
-  // Unlike every other suite here, these tests actually run gadget code, so the Worker Loader the
-  // shared config drops has to come back.
-  harness = await startHarness({
-    gatekeepers: [{ binding: TEST_GATEKEEPER_BINDING, dir: TEST_GATEKEEPER_DIR }],
-    patchWorkshop: config => { config.worker_loaders = [{ binding: "LOADER" }]; },
-  });
+  // These tests actually run gadget code, so they need the Worker Loader.
+  harness = await startTestGatekeeperHarness({ enableGadgetExecution: true });
 });
 
 afterAll(async () => {
@@ -87,38 +83,43 @@ export class Gadget extends DurableObject {
 }
 `;
 
-/**
- * Write `server.js` into a gadget the way the editor does: a Yjs update against the gadget's file
- * map. The default gadget's files live at the document root (`gadgetRootName()` returns "" for it),
- * so the map name depends on which gadget this is.
- */
-async function writeServerCode(
-    overseer: RpcStub<Overseer>, gadgetId: number, source: string): Promise<void> {
-  const { defaultGadgetId } = await overseer.getMetadata();
-  const doc = new Y.Doc();
-  const text = new Y.Text();
-  text.insert(0, source);
-  doc.getMap<Y.Text>(defaultGadgetId === gadgetId ? "" : `${gadgetId}`).set("server.js", text);
-  await overseer.updateCode(Y.encodeStateAsUpdateV2(doc));
-}
+const files = (gadgetId: WorkpieceId, text?: string): CodeContent =>
+  new Map([[gadgetId, new Map(text === undefined ? [] : [["server.js", text]])]]);
 
 /**
- * Stand up a workspace owned by `username` holding one gadget running `source`.
+ * Stand up a workspace owned by `username` holding one gadget whose merged `server.js` is `source`.
  *
  * The two ids are different things and easy to mix up: `workspaceId` is the Overseer Durable
- * Object's id, which openGadget() takes, while `workpieceId` numbers the gadget within that
+ * Object's id, which openWorkspace() takes, while `workpieceId` numbers the gadget within that
  * workspace and is what getGadget() takes.
  */
 async function gadgetRunning(publicApi: RpcStub<PublicApi>, username: string, source: string)
     : Promise<{
       api: RpcStub<AuthenticatedApi>; overseer: RpcStub<Overseer>;
-      workspaceId: string; workpieceId: number;
+      workspaceId: string; workpieceId: WorkpieceId;
     }> {
   const api = await signUp(publicApi, username);
-  const overseer = await api.newGadget();
+  const overseer = await api.newWorkspace();
+  const workpieces = new WorkpieceRecorder();
+  using workpiecesStub = stubFor(workpieces);
+  using _workpieces = await overseer.subscribeToWorkpieces(workpiecesStub);
+  await workpieces.loaded;
   using gadget = await overseer.createGadget("Identity Test", undefined, "TEST_GADGET");
   const workpieceId = await gadget.getId();
-  await writeServerCode(overseer, workpieceId, source);
+  const headOf = (after?: string) => waitFor(`a new head for gadget ${workpieceId}`, async () => {
+    const summary = workpieces.summaries.get(workpieceId);
+    return summary?.type === "gadget" && summary.commitId !== undefined &&
+        summary.commitId !== after ? summary.commitId : null;
+  });
+  const empty = await headOf();
+  const seed = await overseer.newChat("Seed", null, "auto");
+  await overseer.submitCodeChange(seed, {
+    generation: 0, revision: 0, clientId: "seed", seq: 1,
+    pins: [{ gadgetId: workpieceId, baseCommit: empty }],
+    change: diffFiles(files(workpieceId), files(workpieceId, source)),
+  });
+  expect(await overseer.mergeChanges(seed)).toEqual({ outcome: "merged" });
+  await headOf(empty);
   const { id: workspaceId } = await overseer.getMetadata();
   return { api, overseer, workspaceId, workpieceId };
 }
@@ -172,11 +173,11 @@ describe("gadget onConnect() handshake", () => {
       using ownerWorkspace = overseer;
 
       using bobApi = await signUp(publicApi, bob);
-      if (!await ownerWorkspace.addCollaborator(bob, "use")) {
+      if (!await ownerWorkspace.addCollaborator(bob, { gadgetId: workpieceId })) {
         throw new Error(`Failed to share the gadget with ${bob}`);
       }
 
-      using bobWorkspace = await bobApi.openGadget(workspaceId);
+      using bobWorkspace = await bobApi.openWorkspace(workspaceId);
       using gadget = await bobWorkspace.getGadget(workpieceId);
       using session = await connectAsSession(gadget);
 

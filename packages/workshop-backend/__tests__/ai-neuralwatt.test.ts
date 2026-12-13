@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AiChatAuthorInfo, AiModelConfig } from "@gadgets/workshop-shared/api";
 import { getModel, type ModelHandle } from "../src/ai-models.js";
+import { SUGGESTED_MODELS } from "@gadgets/workshop-shared/api";
 import { getAiGatewayConfig } from "../src/ai-gateway.js";
 
 // Neuralwatt is absent from AI Gateway's provider catalog, so it is reached as an AI Gateway
@@ -243,7 +244,7 @@ describe("AiGatewayConfig with neuralwatt enabled", () => {
   it("needs no gateway token when the binding carries neuralwatt", () => {
     const config = getAiGatewayConfig(bindingEnv({ CF_AI_GATEWAY_API_TOKEN: undefined }))!;
     expect(config.apiToken).toBeUndefined();
-    expect(config.bindingFor("neuralwatt")).toBeDefined();
+    expect(config.binding).toBeDefined();
   });
 
   it("still needs a transport of some kind", () => {
@@ -252,14 +253,10 @@ describe("AiGatewayConfig with neuralwatt enabled", () => {
   });
 
   it("advertises Neuralwatt models ahead of the other providers", () => {
-    const config = getAiGatewayConfig(env({
-      CF_AI_GATEWAY_PROVIDERS: "neuralwatt,anthropic",
-    }))!;
-    const ids = config.getModelList().map(model => model.id);
-
-    expect(ids[0]).toBe("kimi-k2.7-code");
-    expect(ids).toContain("claude-opus-5");
-    expect(config.resolveModel("glm-5.2")?.config.provider).toBe("neuralwatt");
+    // GatewayModels lists providers in catalog order unless an admin orders them, so leading the
+    // catalog is what makes Neuralwatt the deployment's default.
+    expect(Object.keys(SUGGESTED_MODELS)[0]).toBe("neuralwatt");
+    expect(Object.keys(SUGGESTED_MODELS.neuralwatt)[0]).toBe("kimi-k2.7-code");
   });
 
   it("falls back to a Neuralwatt quick model when Workers AI is not enabled", () => {
@@ -277,8 +274,10 @@ describe("AiGatewayConfig with neuralwatt enabled", () => {
     expect(config.getQuickModelConfig()?.provider).toBe("cloudflare");
   });
 
-  it("skips quick-model work when no provider can serve it", () => {
+  it("keeps Workers AI as the quick model when Neuralwatt is not listed", () => {
+    // As upstream does: an admin can turn Workers AI on beside the environment's providers, so the
+    // environment's list alone doesn't say there is no route to it.
     const config = getAiGatewayConfig(env({ CF_AI_GATEWAY_PROVIDERS: "anthropic" }))!;
-    expect(config.getQuickModelConfig()).toBeUndefined();
+    expect(config.getQuickModelConfig()?.provider).toBe("cloudflare");
   });
 });

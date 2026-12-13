@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import {
+  ArrowLeft,
   Blueprint,
   BookOpen,
   Compass,
@@ -21,6 +22,8 @@ import {
   SidebarWorkspacesLists,
 } from './SidebarWorkspaces'
 import SidebarUtilityStrip from './SidebarUtilityStrip'
+import { UnreadSummary } from '../../features/notifications/UnreadSummary'
+import { inNativeApp, returnToInstalls } from '../../features/native-app/nativeApp'
 
 /**
  * The persistent left rail. Three pinned regions sandwich a single scrolling region of lists, so
@@ -53,8 +56,8 @@ export default function Sidebar({
       className={[
         // Sidebar is the app chrome: a hair greyer than the (lighter) content canvas so the two
         // surfaces read as distinct without a heavy divider.
-        'flex h-screen flex-col border-r border-kumo-line bg-kumo-elevated',
-        collapsed ? 'w-[56px]' : 'w-[260px]',
+        'flex h-full flex-col border-r border-kumo-line bg-kumo-elevated',
+        collapsed ? 'w-[56px]' : 'w-[min(320px,100vw)] md:w-[260px]',
         'shrink-0 transition-[width] duration-200 ease-out',
       ].join(' ')}
     >
@@ -150,8 +153,9 @@ export default function Sidebar({
               return (
               <SidebarItem
                 key={app.id}
-                to="/gatekeepers/$appId"
-                params={{ appId: app.id }}
+                to="/gatekeepers/$appId/$"
+                params={{ appId: app.id, _splat: '' }}
+                matchPrefix
                 label={app.title}
                 icon={
                   maskUrl ? (
@@ -186,6 +190,7 @@ export default function Sidebar({
               icon={<Compass size={14} weight="regular" />}
               collapsed={collapsed}
             />
+            <UnreadSummary collapsed={collapsed} />
           </nav>
 
           {/* Workspace tools: search. Pinned so it's always reachable. */}
@@ -200,6 +205,20 @@ export default function Sidebar({
       </SidebarWorkspacesProvider>
 
       <SidebarUtilityStrip collapsed={collapsed} />
+      {inNativeApp() && (
+        <button
+          type="button"
+          onClick={returnToInstalls}
+          aria-label="Back to installs"
+          className={[
+            'flex min-h-11 shrink-0 items-center border-t border-kumo-line py-2 text-sm text-kumo-default hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-ring',
+            collapsed ? 'justify-center px-2' : 'gap-2 px-4',
+          ].join(' ')}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          {!collapsed && 'Back to installs'}
+        </button>
+      )}
     </aside>
   )
 }

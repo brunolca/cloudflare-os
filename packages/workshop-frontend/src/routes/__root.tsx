@@ -1,19 +1,30 @@
 import { logRpcFailure } from '../rpcErrors'
 import { useState, useEffect } from 'react'
-import { createRootRoute, Outlet, useRouterState } from '@tanstack/react-router'
+import { createRootRoute, Outlet, useMatch, useRouterState } from '@tanstack/react-router'
 import { TooltipProvider, Toasty } from '@cloudflare/kumo'
 import { RpcStub } from 'capnweb'
 import { AuthenticatedApi } from '@gadgets/workshop-shared/api'
 import { useRpcStub, useConnectionLost } from '../RpcContext'
-import { markConnectionRestored } from '../main'
 import { useAuth, CF_ACCESS_MODE } from '../useAuth'
 import { AuthProvider } from '../AuthContext'
+import { HANDOFF_PATH } from '../connectHandoff'
 import { FeatureFlagsProvider } from '../FeatureFlagsContext'
 import Header from '../components/Header'
 import AppShell from '../components/AppShell/AppShell'
 import LoginPage from '../LoginPage'
 import OnboardingWizard from '../OnboardingWizard'
 import AccountSelectionModal from '../components/billing/AccountSelectionModal'
+import { NotificationBridge } from '../features/notifications/NotificationBridge'
+import { ExpiredAccountsProvider } from '../components/ExpiredAccountsProvider'
+import { BrowserPushBridge } from '../features/notifications/BrowserPushBridge'
+import { UnreadStateBridge } from '../features/notifications/UnreadStateBridge'
+import {
+  DeviceSessionHandoff,
+  hasDeviceSessionParameters,
+} from '../features/native-app/DeviceSessionHandoff'
+import { NativeAppBridge } from '../features/native-app/NativeAppBridge'
+import { PageUpdateNotice } from '../features/stale-session/PageUpdateNotice'
+import { ReportFeedbackProvider } from '../features/feedback-reports/ReportFeedbackHost'
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -24,20 +35,19 @@ function RootComponent() {
   const connectionLost = useConnectionLost()
   const { isAuthenticated, authenticatedApi, isLoading, error, logout, login } = useAuth(rpcStub)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-
-  // When authenticatedApi becomes available, the connection is proven alive.
-  useEffect(() => {
-    if (authenticatedApi) markConnectionRestored()
-  }, [authenticatedApi])
+  const workspace = useMatch({ from: '/workspace/$id', shouldThrow: false })
 
   // Routes that don't require auth (public routes)
   const isSignup = pathname === '/signup'
   const isBlueprint = pathname.startsWith('/blueprint/')
+  // The connect / sign-in handoff popup needs no shell and must not wait on auth: a sign-in popup
+  // has no session, and ConnectHandoffPage runs its own useAuth for connects.
+  const isHandoff = pathname === HANDOFF_PATH
 
-  // A standalone (no app shell) render is used only for signed-out visitors of public routes.
-  // Signed-in users get the full app chrome so public pages (esp. the blueprint detail) feel
-  // native — sidebar and all — instead of floating on a bare page.
-  const standalone = isSignup || (isBlueprint && !isAuthenticated)
+  // A standalone (no app shell) render is used for the handoff popup and for signed-out visitors
+  // of public routes. Signed-in users get the full app chrome so public pages (esp. the blueprint
+  // detail) feel native — sidebar and all — instead of floating on a bare page.
+  const standalone = isSignup || isHandoff || (isBlueprint && !isAuthenticated)
 
   // The workspace editor renders fullscreen (no app chrome). /gadget/ is the legacy URL, kept
   // here so the chrome doesn't flash in during the redirect to /workspace/.
@@ -53,7 +63,7 @@ function RootComponent() {
   // Loading state
   if (isLoading && !standalone) {
     return (
-      <div className="min-h-screen flex items-center justify-center flex-col gap-4 bg-kumo-base">
+      <div className="flex min-h-full items-center justify-center flex-col gap-4 bg-kumo-base">
         <div className="w-8 h-8 border-2 border-kumo-brand border-t-transparent rounded-full animate-spin" />
         <p className="text-sm text-kumo-subtle">{connectionLost ? 'Waiting for server…' : 'Loading...'}</p>
       </div>
@@ -63,7 +73,7 @@ function RootComponent() {
   // Auth error
   if (error && !standalone) {
     return (
-      <div className="min-h-screen flex items-center justify-center flex-col gap-4 bg-kumo-base p-6">
+      <div className="flex min-h-full items-center justify-center flex-col gap-4 bg-kumo-base p-6">
         <p className="text-sm text-kumo-danger">Authentication error: {error}</p>
         <button
           onClick={() => window.location.reload()}
@@ -78,7 +88,7 @@ function RootComponent() {
   // CF Access mode: show spinner while pipelined auth resolves
   if (!isAuthenticated && CF_ACCESS_MODE && !standalone) {
     return (
-      <div className="min-h-screen flex items-center justify-center flex-col gap-4 bg-kumo-base">
+      <div className="flex min-h-full items-center justify-center flex-col gap-4 bg-kumo-base">
         <div className="w-8 h-8 border-2 border-kumo-brand border-t-transparent rounded-full animate-spin" />
         <p className="text-sm text-kumo-subtle">Authenticating...</p>
       </div>
@@ -92,12 +102,17 @@ function RootComponent() {
 
   // Signed-out visitors of public routes render without the auth wrapper / app shell.
   if (standalone) {
-    const showHeader = !isSignup
+    const showHeader = !isSignup && !isHandoff
     return (
       <TooltipProvider>
         <Toasty>
-          {showHeader && <Header />}
-          <Outlet />
+          <PageUpdateNotice />
+          <div className="flex h-full min-h-0 flex-col">
+            {showHeader && <Header />}
+            <main className="min-h-0 flex-1 overflow-y-auto">
+              <Outlet />
+            </main>
+          </div>
         </Toasty>
       </TooltipProvider>
     )
@@ -107,15 +122,31 @@ function RootComponent() {
   // authenticatedApi is guaranteed non-null here: isLoading, error, and
   // !isAuthenticated branches all return early above.
   if (!authenticatedApi) return null
+  // The native handoff is a dedicated destination: never render the Workshop home page
+  // behind it while the browser is returning credentials to the app.
+  if (hasDeviceSessionParameters(window.location.search)) {
+    return <DeviceSessionHandoff authenticatedApi={authenticatedApi} />
+  }
   return (
     <AuthProvider authenticatedApi={authenticatedApi} onLogout={logout}>
       <FeatureFlagsProvider>
         <TooltipProvider>
           <Toasty>
-            <AuthenticatedShell
-              authenticatedApi={authenticatedApi}
-              isWorkspaceEditor={isWorkspaceEditor}
-            />
+            <UnreadStateBridge authenticatedApi={authenticatedApi}
+              scope={workspace ? {workspaceId: workspace.params.id} : 'summary'}>
+              <NotificationBridge authenticatedApi={authenticatedApi} />
+              <BrowserPushBridge />
+              <NativeAppBridge />
+              <PageUpdateNotice />
+              <ExpiredAccountsProvider authenticatedApi={authenticatedApi}>
+                <ReportFeedbackProvider>
+                  <AuthenticatedShell
+                    authenticatedApi={authenticatedApi}
+                    isWorkspaceEditor={isWorkspaceEditor}
+                  />
+                </ReportFeedbackProvider>
+              </ExpiredAccountsProvider>
+            </UnreadStateBridge>
           </Toasty>
         </TooltipProvider>
       </FeatureFlagsProvider>
@@ -153,7 +184,7 @@ function AuthenticatedShell({
   // Still checking onboarding status
   if (onboardingNeeded === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center flex-col gap-4 bg-kumo-base">
+      <div className="flex min-h-full items-center justify-center flex-col gap-4 bg-kumo-base">
         <div className="w-8 h-8 border-2 border-kumo-brand border-t-transparent rounded-full animate-spin" />
       </div>
     )
@@ -172,7 +203,7 @@ function AuthenticatedShell({
     <>
       <AccountSelectionModal />
       {fullscreen ? (
-        <main>
+        <main className="h-full min-h-0">
           <Outlet />
         </main>
       ) : (
